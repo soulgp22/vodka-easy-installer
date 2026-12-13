@@ -11,6 +11,7 @@ $VodkaDir     = Split-Path -Parent $MyInvocation.MyCommand.Path
 $VodkaExe     = Join-Path $VodkaDir 'vodka.exe'
 $VodkaGui     = Join-Path $VodkaDir 'vodka-launcher.exe'
 $VersionFile  = Join-Path $VodkaDir '.installed-version'
+$RtModeFile   = Join-Path $VodkaDir '.rt-mode'
 $GameDirFile  = Join-Path $VodkaDir 'game-dir.txt'
 $DataDir      = Join-Path $env:LOCALAPPDATA 'larp\data'
 $CacheDir     = Join-Path $env:LOCALAPPDATA 'larp\cache'
@@ -53,6 +54,9 @@ function Set-IniValue([string]$path, [string]$key, [string]$value) {
 }
 
 function Get-RtPreset([string]$path) {
+    if ((Test-Path $RtModeFile) -and ((Get-Content $RtModeFile -TotalCount 1).Trim() -eq 'off')) {
+        return 'OFF (desactive via LARP_RT=off)'
+    }
     $bvh = Get-IniValue $path 'bvh_quality'
     $dir = Get-IniValue $path 'rt_directional_shadows'
     if ($bvh -eq 'default' -and $dir -eq 'default') { return 'default (RT actif)' }
@@ -61,6 +65,11 @@ function Get-RtPreset([string]$path) {
 }
 
 function Set-RtPreset([string]$path, [string]$level) {
+    if ($level -eq 'off') {
+        Set-Content -Path $RtModeFile -Value 'off' -Encoding utf8
+        return
+    }
+    if (Test-Path $RtModeFile) { Remove-Item $RtModeFile -Force }
     $onOff = if ($level -eq 'default') { 'default' } elseif ($level -eq 'low') { 'off' } else { 'on' }
     foreach ($k in @('bvh_quality', 'rt_directional_shadows', 'global_illumination_quality', 'reflection_quality')) {
         Set-IniValue $path $k $level
@@ -282,9 +291,11 @@ if (-not $SeriesS -and -not $SeriesX) {
             }
         }
         elseif ($cmd -eq '4') {
-            Write-Host '  Ray Tracing : [0] Default  [1] Low  [2] Medium  [3] High  [4] Ultra' -ForegroundColor Yellow
-            $c = (Read-Host '  Choix RT').Trim()
+            Write-Host '  Ray Tracing : [X] OFF (desactiver RT)  [0] Default (RT actif)  [1] Low  [2] Medium  [3] High  [4] Ultra' -ForegroundColor Yellow
+            $c = (Read-Host '  Choix RT').Trim().ToUpperInvariant()
             switch ($c) {
+                'X' { Set-RtPreset $SettingsFile 'off' }
+                'OFF' { Set-RtPreset $SettingsFile 'off' }
                 '0' { Set-RtPreset $SettingsFile 'default' }
                 '1' { Set-RtPreset $SettingsFile 'low' }
                 '2' { Set-RtPreset $SettingsFile 'medium' }
@@ -340,6 +351,9 @@ $env:LARP_FRAME_RATE      = '60'
 $env:LARP_DS_TRIGGERS     = '1'
 $env:LARP_PROMPTS         = 'auto'
 $env:LARP_PRELOAD_THREADS = '4'
+if ((Test-Path $RtModeFile) -and ((Get-Content $RtModeFile -TotalCount 1).Trim() -eq 'off')) {
+    $env:LARP_RT = 'off'
+}
 
 $consoleArg = if ($consoleMode -eq 'S') { 'series-s' } else { 'series-x' }
 $args_ = @('run', "`"$GameExe`"", '--execute', '--console', $consoleArg, '--', '-skipToIIS')
