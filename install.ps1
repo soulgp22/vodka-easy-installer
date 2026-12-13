@@ -176,6 +176,12 @@ if ($localLauncher -and (Test-Path $localLauncher)) {
     & curl.exe -L --fail -s -o $launcherDest $launcherUrl
     if ($LASTEXITCODE -ne 0) { throw "Impossible de telecharger vodka-auto-launcher.ps1 ($LASTEXITCODE)" }
 }
+try {
+    $cInfo = Invoke-RestMethod -Uri 'https://api.github.com/repos/soulgp22/vodka-easy-installer/commits/main' -Headers @{ 'User-Agent' = 'VODKA-Easy-Installer' } -TimeoutSec 10
+    if ($cInfo -and $cInfo.sha) {
+        Set-Content -Path (Join-Path $InstallDir '.launcher-version') -Value $cInfo.sha.Trim() -Encoding utf8
+    }
+} catch { }
 Write-Ok "Launcher installe : $launcherDest"
 
 # ---------------------------------------------------------------------------

@@ -1,23 +1,27 @@
 param(
     [switch]$SeriesS,
     [switch]$SeriesX,
-    [switch]$CheckOnly
+    [switch]$CheckOnly,
+    [switch]$SkipSelfUpdate
 )
 
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VodkaDir     = Split-Path -Parent $MyInvocation.MyCommand.Path
-$VodkaExe     = Join-Path $VodkaDir 'vodka.exe'
-$VodkaGui     = Join-Path $VodkaDir 'vodka-launcher.exe'
-$VersionFile  = Join-Path $VodkaDir '.installed-version'
-$RtModeFile   = Join-Path $VodkaDir '.rt-mode'
-$GameDirFile  = Join-Path $VodkaDir 'game-dir.txt'
-$DataDir      = Join-Path $env:LOCALAPPDATA 'larp\data'
-$CacheDir     = Join-Path $env:LOCALAPPDATA 'larp\cache'
-$LogsDir      = Join-Path $VodkaDir 'logs'
-$SettingsFile = Join-Path $DataDir '7952987A\settings.ini'
-$RepoApis     = @(
+$VodkaDir           = Split-Path -Parent $MyInvocation.MyCommand.Path
+$VodkaExe           = Join-Path $VodkaDir 'vodka.exe'
+$VodkaGui           = Join-Path $VodkaDir 'vodka-launcher.exe'
+$VersionFile        = Join-Path $VodkaDir '.installed-version'
+$LauncherVerFile    = Join-Path $VodkaDir '.launcher-version'
+$RtModeFile         = Join-Path $VodkaDir '.rt-mode'
+$GameDirFile        = Join-Path $VodkaDir 'game-dir.txt'
+$DataDir            = Join-Path $env:LOCALAPPDATA 'larp\data'
+$CacheDir           = Join-Path $env:LOCALAPPDATA 'larp\cache'
+$LogsDir            = Join-Path $VodkaDir 'logs'
+$SettingsFile       = Join-Path $DataDir '7952987A\settings.ini'
+$LauncherCommitApi  = 'https://api.github.com/repos/soulgp22/vodka-easy-installer/commits/main'
+$LauncherRawUrl     = 'https://raw.githubusercontent.com/soulgp22/vodka-easy-installer/main/vodka-auto-launcher.ps1'
+$RepoApis           = @(
     'https://api.github.com/repos/skuza-oss/vodka/releases/latest',
     'https://git.gtahub.st/api/v1/repos/skuza/vodka/releases/latest'
 )
@@ -86,9 +90,61 @@ Write-Host '=========================================' -ForegroundColor Magenta
 Write-Host ''
 
 # ---------------------------------------------------------------------------
-# 1. Verification / mise a jour automatique VODKA (GitHub + miroir)
+# 0. Verification de mise a jour du launcher (soulgp22/vodka-easy-installer)
 # ---------------------------------------------------------------------------
-Write-Step 'Verification des mises a jour VODKA (skuza-oss/vodka)...'
+if (-not $SkipSelfUpdate) {
+    Write-Step 'Verification des mises a jour du launcher (soulgp22/vodka-easy-installer)...'
+    $curLauncherSha = if (Test-Path $LauncherVerFile) { (Get-Content $LauncherVerFile -TotalCount 1).Trim() } else { '' }
+    try {
+        $commitInfo = Invoke-RestMethod -Uri $LauncherCommitApi -Headers @{ 'User-Agent' = 'GTAVI-VODKA-Launcher' } -TimeoutSec 10
+        $remoteSha  = $commitInfo.sha.Trim()
+        $shortSha   = $remoteSha.Substring(0, [Math]::Min(7, $remoteSha.Length))
+        $commitMsg  = (($commitInfo.commit.message -split "`n")[0]).Trim()
+
+        if ($remoteSha -and ($remoteSha -ne $curLauncherSha)) {
+            Write-Host "    Nouvelle mise a jour du launcher disponible ($shortSha) : $commitMsg" -ForegroundColor Yellow
+            $doUpdate = $true
+            if (-not $CheckOnly) {
+                $ans = (Read-Host '    Voulez-vous mettre a jour le launcher maintenant ? [O/n] (Entree = Oui)').Trim().ToUpperInvariant()
+                if ($ans -eq 'N' -or $ans -eq 'NON') { $doUpdate = $false }
+            } else {
+                $doUpdate = $false
+                Write-Warn 'Mode -CheckOnly : mise a jour du launcher detectee mais ignoree.'
+            }
+
+            if ($doUpdate) {
+                Write-Step 'Telechargement de la nouvelle version du launcher...'
+                $tmpLauncher = Join-Path $env:TEMP 'vodka-auto-launcher.new.ps1'
+                if (Test-Path $tmpLauncher) { Remove-Item $tmpLauncher -Force }
+                & curl.exe -L --fail -s -o $tmpLauncher $LauncherRawUrl
+                if ($LASTEXITCODE -eq 0 -and (Test-Path $tmpLauncher) -and ((Get-Item $tmpLauncher).Length -gt 500)) {
+                    Copy-Item -Path $tmpLauncher -Destination $MyInvocation.MyCommand.Path -Force
+                    Remove-Item $tmpLauncher -Force -ErrorAction SilentlyContinue
+                    Set-Content -Path $LauncherVerFile -Value $remoteSha -Encoding utf8
+                    Write-Ok "Launcher mis a jour ($shortSha) ! Relance automatique..."
+                    Write-Host ''
+                    $relaunchArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$($MyInvocation.MyCommand.Path)`"", '-SkipSelfUpdate')
+                    if ($SeriesS)   { $relaunchArgs += '-SeriesS' }
+                    if ($SeriesX)   { $relaunchArgs += '-SeriesX' }
+                    if ($CheckOnly) { $relaunchArgs += '-CheckOnly' }
+                    & powershell.exe @relaunchArgs
+                    exit $LASTEXITCODE
+                } else {
+                    Write-Warn 'Echec du telechargement de la mise a jour du launcher. Poursuite avec la version actuelle.'
+                }
+            }
+        } else {
+            Write-Ok "Launcher deja a jour ($shortSha)."
+        }
+    } catch {
+        Write-Warn "Impossible de verifier les mises a jour du launcher ($($_.Exception.Message))."
+    }
+}
+
+# ---------------------------------------------------------------------------
+# 1. Mise a jour obligatoire de VODKA (skuza-oss/vodka + miroir)
+# ---------------------------------------------------------------------------
+Write-Step 'Verification des mises a jour obligatoires de VODKA (skuza-oss/vodka)...'
 $currentVer = if (Test-Path $VersionFile) { (Get-Content $VersionFile -TotalCount 1).Trim() } else { 'unknown' }
 $release = $null
 
@@ -116,7 +172,7 @@ if ($release -and $release.tag_name) {
             if ($LASTEXITCODE -eq 0) {
                 Write-Step 'Installation de la mise a jour (vos runtimes, saves et cache sont conserves)...'
                 Expand-Archive -Path $tmpZip -DestinationPath $tmpStage -Force
-                $preserve = @('D3D12', 'dlss', 'streamline', 'fsr', 'xess', 'logs', 'game-dir.txt', 'vodka-auto-launcher.ps1', '.installed-version', 'SDL3.dll')
+                $preserve = @('D3D12', 'dlss', 'streamline', 'fsr', 'xess', 'logs', 'game-dir.txt', '.rt-mode', '.launcher-version', 'vodka-auto-launcher.ps1', '.installed-version', 'SDL3.dll')
                 Get-ChildItem -Path $tmpStage | ForEach-Object {
                     if ($preserve -contains $_.Name) { return }
                     if ($_.PSIsContainer) {
