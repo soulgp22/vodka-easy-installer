@@ -25,7 +25,7 @@ Ou téléchargez le dépôt et double-cliquez sur **`Install-VODKA.cmd`**.
 ## Fonctionnalités du launcher (`vodka-auto-launcher.ps1`)
 
 - **Auto-mise à jour du launcher** depuis ce dépôt GitHub (`soulgp22/vodka-easy-installer`) : si une nouvelle version du script est dispo, un message propose de la mettre à jour puis relance automatiquement le launcher.
-- **Mise à jour obligatoire de VODKA** à chaque démarrage depuis `skuza-oss/vodka` (avec miroir auto `git.gtahub.st/skuza/vodka`), tout en conservant vos sauvegardes, votre cache et vos runtimes.
+- **Mise à jour de VODKA avec confirmation** à chaque démarrage depuis `skuza-oss/vodka` (avec miroir auto `git.gtahub.st/skuza/vodka`) : propose de mettre à jour (`[O/n]`) tout en conservant vos sauvegardes, votre cache et vos runtimes.
 - **Menu rapide avant lancement** :
   - Choix **Xbox Series X / Series S**
   - **DLSS** (`Quality`, `Balanced`, `Performance`, `Ultra Quality`, `Native`, `Off`)

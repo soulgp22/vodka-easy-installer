@@ -142,9 +142,9 @@ if (-not $SkipSelfUpdate) {
 }
 
 # ---------------------------------------------------------------------------
-# 1. Mise a jour obligatoire de VODKA (skuza-oss/vodka + miroir)
+# 1. Verification / mise a jour de VODKA (skuza-oss/vodka + miroir)
 # ---------------------------------------------------------------------------
-Write-Step 'Verification des mises a jour obligatoires de VODKA (skuza-oss/vodka)...'
+Write-Step 'Verification des mises a jour de VODKA (skuza-oss/vodka)...'
 $currentVer = if (Test-Path $VersionFile) { (Get-Content $VersionFile -TotalCount 1).Trim() } else { 'unknown' }
 $release = $null
 
@@ -158,39 +158,52 @@ foreach ($api in $RepoApis) {
 if ($release -and $release.tag_name) {
     $latestVer = $release.tag_name.Trim()
     if ($latestVer -ne $currentVer) {
-        Write-Host "    Nouvelle version trouvee : $latestVer (installee : $currentVer)" -ForegroundColor Yellow
-        $asset = $release.assets | Where-Object { $_.name -match '^vodka-win64\.zip$' } | Select-Object -First 1
-        if ($asset) {
-            $sizeMB = [math]::Round($asset.size / 1MB, 1)
-            Write-Step "Telechargement de $($asset.name) ($sizeMB Mo)..."
-            $tmpZip   = Join-Path $env:TEMP "vodka-update-$latestVer.zip"
-            $tmpStage = Join-Path $env:TEMP "vodka-stage-$latestVer"
-            if (Test-Path $tmpZip)   { Remove-Item $tmpZip -Force }
-            if (Test-Path $tmpStage) { Remove-Item $tmpStage -Recurse -Force }
+        Write-Host "    Nouvelle version de VODKA trouvee : $latestVer (installee : $currentVer)" -ForegroundColor Yellow
+        $doVodkaUpdate = $true
+        if (-not $CheckOnly) {
+            $ans = (Read-Host "    Voulez-vous mettre a jour VODKA vers $latestVer maintenant ? [O/n] (Entree = Oui)").Trim().ToUpperInvariant()
+            if ($ans -eq 'N' -or $ans -eq 'NON') { $doVodkaUpdate = $false }
+        } else {
+            $doVodkaUpdate = $false
+            Write-Warn "Mode -CheckOnly : mise a jour VODKA $latestVer detectee mais ignoree."
+        }
 
-            & curl.exe -L --fail --progress-bar -o $tmpZip $asset.browser_download_url
-            if ($LASTEXITCODE -eq 0) {
-                Write-Step 'Installation de la mise a jour (vos runtimes, saves et cache sont conserves)...'
-                Expand-Archive -Path $tmpZip -DestinationPath $tmpStage -Force
-                $preserve = @('D3D12', 'dlss', 'streamline', 'fsr', 'xess', 'logs', 'game-dir.txt', '.rt-mode', '.launcher-version', 'vodka-auto-launcher.ps1', '.installed-version', 'SDL3.dll')
-                Get-ChildItem -Path $tmpStage | ForEach-Object {
-                    if ($preserve -contains $_.Name) { return }
-                    if ($_.PSIsContainer) {
-                        Copy-Item -Path $_.FullName -Destination $VodkaDir -Recurse -Force
-                    } else {
-                        Copy-Item -Path $_.FullName -Destination (Join-Path $VodkaDir $_.Name) -Force
+        if ($doVodkaUpdate) {
+            $asset = $release.assets | Where-Object { $_.name -match '^vodka-win64\.zip$' } | Select-Object -First 1
+            if ($asset) {
+                $sizeMB = [math]::Round($asset.size / 1MB, 1)
+                Write-Step "Telechargement de $($asset.name) ($sizeMB Mo)..."
+                $tmpZip   = Join-Path $env:TEMP "vodka-update-$latestVer.zip"
+                $tmpStage = Join-Path $env:TEMP "vodka-stage-$latestVer"
+                if (Test-Path $tmpZip)   { Remove-Item $tmpZip -Force }
+                if (Test-Path $tmpStage) { Remove-Item $tmpStage -Recurse -Force }
+
+                & curl.exe -L --fail --progress-bar -o $tmpZip $asset.browser_download_url
+                if ($LASTEXITCODE -eq 0) {
+                    Write-Step 'Installation de la mise a jour (vos runtimes, saves et cache sont conserves)...'
+                    Expand-Archive -Path $tmpZip -DestinationPath $tmpStage -Force
+                    $preserve = @('D3D12', 'dlss', 'streamline', 'fsr', 'xess', 'logs', 'game-dir.txt', '.rt-mode', '.launcher-version', 'vodka-auto-launcher.ps1', '.installed-version', 'SDL3.dll')
+                    Get-ChildItem -Path $tmpStage | ForEach-Object {
+                        if ($preserve -contains $_.Name) { return }
+                        if ($_.PSIsContainer) {
+                            Copy-Item -Path $_.FullName -Destination $VodkaDir -Recurse -Force
+                        } else {
+                            Copy-Item -Path $_.FullName -Destination (Join-Path $VodkaDir $_.Name) -Force
+                        }
                     }
+                    Set-Content -Path $VersionFile -Value $latestVer -Encoding utf8
+                    Remove-Item $tmpZip -Force -ErrorAction SilentlyContinue
+                    Remove-Item $tmpStage -Recurse -Force -ErrorAction SilentlyContinue
+                    Write-Ok "Mise a jour terminee vers $latestVer !"
+                } else {
+                    Write-Warn "Echec du telechargement ($LASTEXITCODE). Lancement avec $currentVer."
                 }
-                Set-Content -Path $VersionFile -Value $latestVer -Encoding utf8
-                Remove-Item $tmpZip -Force -ErrorAction SilentlyContinue
-                Remove-Item $tmpStage -Recurse -Force -ErrorAction SilentlyContinue
-                Write-Ok "Mise a jour terminee vers $latestVer !"
-            } else {
-                Write-Warn "Echec du telechargement ($LASTEXITCODE). Lancement avec $currentVer."
             }
+        } else {
+            Write-Warn "Mise a jour VODKA ignoree. Lancement avec $currentVer."
         }
     } else {
-        Write-Ok "Deja a jour ($currentVer)."
+        Write-Ok "VODKA deja a jour ($currentVer)."
     }
 } else {
     Write-Warn "Impossible de contacter GitHub/miroir. Lancement hors-ligne avec $currentVer."
