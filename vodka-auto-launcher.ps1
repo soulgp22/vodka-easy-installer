@@ -409,11 +409,13 @@ function Install-OrUpdate-VictoryBogdy($info) {
         }
     }
 
-    # Partage les DLLs NVIDIA DLSS deja presentes dans VODKA si absentes
-    $vodkaDlss = Join-Path $RootDir 'dlss'
-    $bogdyDlss = Join-Path $info.Dir 'dlss'
-    if ((Test-Path $vodkaDlss) -and -not (Test-Path $bogdyDlss)) {
-        Copy-Item -Path $vodkaDlss -Destination $info.Dir -Recurse -Force
+    # Partage les DLLs NVIDIA DLSS et Streamline (DLSS Frame Gen + HUDLess) deja presentes dans VODKA
+    foreach ($nvFolder in @('dlss', 'streamline')) {
+        $srcNv = Join-Path $RootDir $nvFolder
+        $dstNv = Join-Path $info.Dir $nvFolder
+        if ((Test-Path $srcNv) -and -not (Test-Path $dstNv)) {
+            Copy-Item -Path $srcNv -Destination $info.Dir -Recurse -Force
+        }
     }
 
     Set-Content -Path $info.VerFile -Value $latestVer -Encoding utf8
@@ -897,8 +899,16 @@ if ($selectedRunner -eq 'vodka') {
     } finally { Pop-Location }
 }
 elseif ($selectedRunner -eq 'victory-bogdy') {
+    foreach ($nvFolder in @('dlss', 'streamline')) {
+        $srcNv = Join-Path $RootDir $nvFolder
+        $dstNv = Join-Path $activeInfo.Dir $nvFolder
+        if ((Test-Path $srcNv) -and -not (Test-Path $dstNv)) {
+            Copy-Item -Path $srcNv -Destination $activeInfo.Dir -Recurse -Force
+        }
+    }
     Get-ChildItem env:BOGDY_* -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item "env:$($_.Name)" }
     $env:BOGDY_PRELOAD_THREADS = '4'
+    $env:BOGDY_FSR_HUDLESS     = '1'
     if (Is-RtOff) { $env:BOGDY_RT = 'off' }
 
     $playScript = Join-Path $activeInfo.Dir 'scripts\PLAY_AMD.ps1'
